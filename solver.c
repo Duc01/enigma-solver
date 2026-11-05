@@ -11,14 +11,15 @@
 #include "solver.h"
 
 #define NGRAM_SPACE 17576
-#define FLOOR_FREQ 0.000010
+#define FLOOR_FREQ 0.0000001
 
 static double str_freqs[NGRAM_SPACE];
+static double log_str_freqs[NGRAM_SPACE];
 static int str_freqs_loaded = 0;
 
 int frequency(char target, const char *text) {
   int f = 0;
-  for (int i = 0; i < (int)strlen(text); i++) {
+  for (int i = 0; text[i] != '\0'; i++) {
     if (target == text[i])
       f++;
   }
@@ -141,20 +142,23 @@ void printplugs(PlugSetup plugs[], const int pluglen) {
 
 // base-26 based hash function. Should be a perfectly flat distribution
 unsigned int ngramhash(const char *sample) {
-  unsigned int c0 =
-      (sample[0] >= 'A' && sample[0] <= 'Z') ? sample[0] - 'A' : 0;
-  unsigned int c1 =
-      (sample[1] >= 'A' && sample[1] <= 'Z') ? sample[1] - 'A' : 0;
-  unsigned int c2 =
-      (sample[2] >= 'A' && sample[2] <= 'Z') ? sample[2] - 'A' : 0;
+  unsigned int c0 = (sample[0] >= 'A' && sample[0] <= 'Z')   ? (sample[0] - 'A')
+                    : (sample[0] >= 'a' && sample[0] <= 'z') ? (sample[0] - 'a')
+                                                             : 0;
+  unsigned int c1 = (sample[1] >= 'A' && sample[1] <= 'Z')   ? (sample[1] - 'A')
+                    : (sample[1] >= 'a' && sample[1] <= 'z') ? (sample[1] - 'a')
+                                                             : 0;
+  unsigned int c2 = (sample[2] >= 'A' && sample[2] <= 'Z')   ? (sample[2] - 'A')
+                    : (sample[2] >= 'a' && sample[2] <= 'z') ? (sample[2] - 'a')
+                                                             : 0;
   return (c0 * 676) + (c1 * 26) + c2;
 }
 
 static int load_trigram_freqs(const char *path) {
-  // Initialize every entry to the floor value so unseen trigrams
-  // don't read uninitialized memory later.
+  double floor_log = log(FLOOR_FREQ);
   for (int i = 0; i < NGRAM_SPACE; i++) {
     str_freqs[i] = FLOOR_FREQ;
+    log_str_freqs[i] = floor_log;
   }
 
   FILE *file = fopen(path, "r");
@@ -165,10 +169,11 @@ static int load_trigram_freqs(const char *path) {
 
   char sample_str[5];
   double sample_freq;
-  // %lf for a double, and don't forget the & on sample_freq.
   while (fscanf(file, "%4s %lf", sample_str, &sample_freq) == 2) {
     if (sample_freq > 0) {
-      str_freqs[ngramhash(sample_str)] = sample_freq;
+      unsigned int h = ngramhash(sample_str);
+      str_freqs[h] = sample_freq;
+      log_str_freqs[h] = log(sample_freq);
     }
   }
   fclose(file);
@@ -178,29 +183,26 @@ static int load_trigram_freqs(const char *path) {
 double scorengram(const char *text, const int textlen) {
   if (!str_freqs_loaded) {
     if (load_trigram_freqs("english_trigrams.txt") != 0) {
-      return 0;
+      return 0.0;
     }
     str_freqs_loaded = 1;
   }
 
-  // Determine the usable length up to a newline (or textlen), same
-  // semantics as the original break-on-'\n' behavior.
   int len = textlen;
   for (int i = 0; i < textlen; i++) {
-    if (text[i] == '\n') {
+    if (text[i] == '\n' || text[i] == '\0') {
       len = i;
       break;
     }
   }
 
-  double sigma = 0;
-  // Sliding window over every overlapping trigram: i, i+1, i+2.
+  double sigma = 0.0;
   for (int i = 0; i + 2 < len; i++) {
     if (text[i] >= 'A' && text[i] <= 'Z' && text[i + 1] >= 'A' &&
         text[i + 1] <= 'Z' && text[i + 2] >= 'A' && text[i + 2] <= 'Z') {
-      unsigned int hash = ngramhash(&text[i]);
-      double p = str_freqs[hash];
-      sigma += log(p);
+      unsigned int hash = ((text[i] - 'A') * 676) + ((text[i + 1] - 'A') * 26) +
+                          (text[i + 2] - 'A');
+      sigma += log_str_freqs[hash];
     }
   }
 
