@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "encode.h"
+#include "encrypt.h"
 #include "plugboard.h"
 #include "rotors.h"
 #include "settings.h"
@@ -157,8 +157,8 @@ static void insert_candidate(RotorSetup candidates[SOLVER_TOP_COUNT],
 }
 
 static void rotor_label(int rotor, char *buffer, size_t buflen) {
-  static const char *names[ROTOR_COUNT] = {"I",    "II", "III", "IV",
-                                           "V",    "VI", "VII", "VIII"};
+  static const char *names[ROTOR_COUNT] = {"I", "II", "III", "IV",
+                                           "V", "VI", "VII", "VIII"};
   if (rotor < 0 || rotor >= ROTOR_COUNT)
     snprintf(buffer, buflen, "?");
   else
@@ -258,9 +258,9 @@ void fixrotors(RotorSetup possiblerotors[SOLVER_TOP_COUNT],
           rotor_label(r0, l0, sizeof(l0));
           rotor_label(r1, l1, sizeof(l1));
           rotor_label(r2, l2, sizeof(l2));
-          fprintf(stderr, "Searched rotor orders: %d/%d (%s %s %s)\r",
-                  progress, ROTOR_COUNT * (ROTOR_COUNT - 1) * (ROTOR_COUNT - 2),
-                  l0, l1, l2);
+          fprintf(stderr, "Searched rotor orders: %d/%d (%s %s %s)\r", progress,
+                  ROTOR_COUNT * (ROTOR_COUNT - 1) * (ROTOR_COUNT - 2), l0, l1,
+                  l2);
           fflush(stderr);
         }
       }
@@ -338,8 +338,8 @@ static double hillclimb_plugboard(const char *ciphertext, int cipherlen,
         Plugboard test = *pb;
         if (!plugboard_swap(&test, a, b))
           continue;
-        double score = score_for_plugs(ciphertext, cipherlen, setup, &test,
-                                       scratch);
+        double score =
+            score_for_plugs(ciphertext, cipherlen, setup, &test, scratch);
         if (score > best + 1e-9) {
           *pb = test;
           best = score;
@@ -384,8 +384,8 @@ double fixplugs(PlugSetup plugs[SOLVER_MAX_PLUGS], const char *ciphertext,
   setup_plugboard("", &empty_pb);
 
   Plugboard best_pb = empty_pb;
-  double best_score = hillclimb_plugboard(ciphertext, cipherlen, best_rotor,
-                                          &best_pb, scratch);
+  double best_score =
+      hillclimb_plugboard(ciphertext, cipherlen, best_rotor, &best_pb, scratch);
 
   if (seed_pb != NULL && seed_pb->pair_count > 0) {
     Plugboard seeded_pb = *seed_pb;

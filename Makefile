@@ -10,9 +10,9 @@ all: $(TARGET)
 build: $(BUILD)
 
 # Rule to compile the executable
-$(TARGET): main.c plugboard.c rotors.c encode.c settings.c solver.c \
-           plugboard.h rotors.h encode.h settings.h solver.h
-	$(CC) -O3 $(CFLAGS) -o $(TARGET) main.c plugboard.c rotors.c encode.c settings.c solver.c
+$(TARGET): main.c plugboard.c rotors.c encrypt.c settings.c solver.c \
+           plugboard.h rotors.h encrypt.h settings.h solver.h
+	$(CC) -O3 $(CFLAGS) -o $(TARGET) main.c plugboard.c rotors.c encrypt.c settings.c solver.c
 
 # Run regression tests
 test: $(TARGET)

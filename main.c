@@ -3,8 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-#include "encode.h"
+#include "encrypt.h"
 #include "plugboard.h"
 #include "rotors.h"
 #include "settings.h"
@@ -17,7 +18,8 @@ static void usage(const char *program) {
           "Usage:\n"
           "  %s <settings.txt> <input.txt>              decrypt with settings\n"
           "  %s --solve <input.txt> [settings.txt]      search for the key\n"
-          "  %s --solve --rings <input.txt> [settings]  also search ring settings\n",
+          "  %s --solve --rings <input.txt> [settings]  also search ring "
+          "settings\n",
           program, program, program);
 }
 
@@ -57,8 +59,8 @@ static int read_ciphertext(const char *path, char *out, size_t capacity,
 }
 
 static const char *rotor_name(int rotor) {
-  static const char *names[ROTOR_COUNT] = {"I",    "II", "III", "IV",
-                                           "V",    "VI", "VII", "VIII"};
+  static const char *names[ROTOR_COUNT] = {"I", "II", "III", "IV",
+                                           "V", "VI", "VII", "VIII"};
   if (rotor < 0 || rotor >= ROTOR_COUNT)
     return "?";
   return names[rotor];
@@ -67,15 +69,13 @@ static const char *rotor_name(int rotor) {
 static void print_rotor_setup(const RotorSetup *setup, const char *prefix) {
   printf("%s rotors (L->R): %s %s %s\n", prefix, rotor_name(setup->rotor[2]),
          rotor_name(setup->rotor[1]), rotor_name(setup->rotor[0]));
-  printf("%s positions:     %c %c %c\n", prefix,
-         'A' + setup->offsets[2], 'A' + setup->offsets[1],
-         'A' + setup->offsets[0]);
+  printf("%s positions:     %c %c %c\n", prefix, 'A' + setup->offsets[2],
+         'A' + setup->offsets[1], 'A' + setup->offsets[0]);
   printf("%s rings:         %c %c %c\n", prefix, 'A' + setup->rings[2],
          'A' + setup->rings[1], 'A' + setup->rings[0]);
 }
 
-static void print_plugs(const PlugSetup plugs[SOLVER_MAX_PLUGS],
-                        double score) {
+static void print_plugs(const PlugSetup plugs[SOLVER_MAX_PLUGS], double score) {
   printf("Plugboard:      ");
   int count = 0;
   for (int i = 0; i < SOLVER_MAX_PLUGS; i++) {
@@ -115,7 +115,8 @@ int main(int argc, char **argv) {
       usage(argv[0]);
       return 1;
     } else {
-      if (positional_count >= (int)(sizeof(positional) / sizeof(positional[0]))) {
+      if (positional_count >=
+          (int)(sizeof(positional) / sizeof(positional[0]))) {
         usage(argv[0]);
         return 1;
       }
