@@ -1,20 +1,77 @@
 # enigma-solver
-This project is meant to serve a command line tool to encrypt and decrypt enigma messages, based on the M3 model of enigma machine. While the project contains some function to break the engima cipher, the techniques are currently very rudimentary and incaccurate.
-## Usage:
+
+A command-line Enigma M3 simulator and ciphertext solver. It supports all eight
+M3 rotors (including the two-notch rotors VI-VIII), UKW-B/UKW-C reflectors,
+ring settings, and the plugboard.
+
+## Build
+
 ```bash
-./enigma settings.txt input.txt
+make
 ```
-Here somewhat obviously the `settings.txt` contains the original settings for the enigma machine while the `input.txt` file contains the input text (all uppercase with no spaces and in one line).
-The settings.txt file has a very specific formatting which looks something like this:
+
+## Decrypt or encrypt with known settings
+
 ```bash
+./enigma codebook.txt input.txt
+```
+
+Enigma is reciprocal, so the same command encrypts plaintext and decrypts
+ciphertext. Input may contain spaces or line breaks; they are ignored and the
+letters are uppercased. The program prints the resulting text without spaces.
+
+The settings file is a single line:
+
+```text
+5 0 2 00 16 11 00 00 00 BQ CR DI EJ KW MT OS PX UZ GH
+```
+
+Fields are read left to right:
+
+1. Three rotor numbers (0 = I, 1 = II, ..., 7 = VIII).
+2. Three starting positions (00 = A, 01 = B, ..., 25 = Z).
+3. Optional three ring settings in the same 00-25 form. If omitted, all rings
+   are A.
+4. Optional reflector token (`B`, `UKW-B`, `C`, or `UKW-C`). The default is
+   UKW-B.
+5. Up to ten plugboard pairs.
+
+Older six-number settings files are still accepted:
+
+```text
 0 1 2 12 05 01 HR AT IW SK UY DF GV LJ BO MX
 ```
-Here the first three letters are rotors used in each of the positions, they are all zero indexed with the first rotor being the fastest and the last being the slowest. The next three elements are the the offsets for each succesive rotor with a leading zero for historical accuracy followed by the ten plugboard configuraitons.
-# Features
-- Accurate implementation of M3 model enigma machine
-- Proper emulation of both the rotors and plugboard mechanisms
-- Ability to encrypt and decrypt enigma machines
-# Future ideas
-- [ ] Add ability to break the enigma cipher through greedy search algorithms and hill climbing
-- [ ] Add more polished CLI interface
-- [ ] Improve memory safety (current program hasn't had much thought put in this regard)
+
+The leftmost rotor in the file is the slow rotor, matching the physical
+left-to-right machine order. Internally the program reverses this into
+right-to-left arrays because the signal enters the fast rotor first.
+
+## Solving
+
+```bash
+./enigma --solve input.txt
+./enigma --solve settings.txt input.txt
+./enigma --solve --rings settings.txt input.txt
+```
+
+The optional settings file is used as a seed and, when it contains a
+plugboard, as the scoring plugboard. The solver scores all rotor orders and
+positions, evaluates the top candidates, and hill-climbs the plugboard. With
+`--rings`, it also refines the middle and right ring settings for the best
+position of each rotor order. The left ring is redundant with the left rotor
+position and is not searched separately.
+
+Ciphertext-only solving with a full ten-plug board and no seed remains a hard
+search problem; supplying known settings as a seed is strongly recommended.
+For the included fixture, the seeded solver recovers the key and plaintext.
+
+## Tests
+
+```bash
+make test
+RUN_SLOW_TESTS=1 make test   # also runs the full seeded solver
+```
+
+The tests cover the included ciphertext, a legacy settings file, non-zero ring
+settings, all eight rotor wirings, the dual notches on rotor VI, and the
+optional UKW-C reflector.

@@ -8,6 +8,7 @@
 #include "encode.h"
 #include "plugboard.h"
 #include "rotors.h"
+#include "settings.h"
 #include "solver.h"
 
 #define NGRAM_SPACE 17576
@@ -45,102 +46,7 @@ double indexofcoincidence(const char *text) {
   return coincidence;
 }
 
-void fixrotors(RotorSetup possiblerotors[5], const char *ciphertext) {
-
-  // setting up possiblerotors before execution
-  for (int i = 0; i < 5; i++) {
-    possiblerotors[i].rotor[0] = 0;
-    possiblerotors[i].rotor[1] = 1;
-    possiblerotors[i].rotor[2] = 2;
-    possiblerotors[i].offsets[0] = 0;
-    possiblerotors[i].offsets[1] = 0;
-    possiblerotors[i].offsets[2] = 0;
-
-    possiblerotors[i].rings[0] = 0;
-    possiblerotors[i].rings[1] = 0;
-    possiblerotors[i].rings[2] = 0;
-
-    possiblerotors[i].score = -1e12;
-  }
-
-  int temprings[3] = {0, 0, 0}; // rings held at zero while setting rotors
-  for (int r0 = 0; r0 < 5; r0++) {
-    for (int r1 = 0; r1 < 5; r1++) {
-      if (r0 == r1)
-        continue;
-      for (int r2 = 0; r2 < 5; r2++) {
-        if (r2 == r0 || r2 == r1)
-          continue;
-        int rotors[3] = {r0, r1, r2};
-        printf("Trying: %d %d %d\n", rotors[0], rotors[1], rotors[2]);
-
-        char *input = malloc(strlen(ciphertext) + 1);
-        if (input == NULL)
-          return;
-
-        for (int a = 0; a < 26; a++) {
-          for (int b = 0; b < 26; b++) {
-            for (int c = 0; c < 26; c++) {
-              int currentoffsets[3] = {a, b, c};
-              int initial_offsets[3] = {a, b, c};
-
-              strcpy(input, ciphertext);
-              encode_char(input, currentoffsets, temprings, rotors, 3);
-              double fit = indexofcoincidence(input);
-
-              // insert into sorted top 5 array
-              for (int idx = 0; idx < 5; idx++) {
-                if (fit > possiblerotors[idx].score) {
-                  // Shift elements down
-                  for (int l = 4; l > idx; l--) {
-                    possiblerotors[l] = possiblerotors[l - 1];
-                  }
-                  possiblerotors[idx].score = fit;
-                  memcpy(possiblerotors[idx].rotor, rotors,
-                         sizeof(possiblerotors[idx].rotor));
-                  possiblerotors[idx].offsets[0] =
-                      (initial_offsets[0] + 1) % 26;
-                  possiblerotors[idx].offsets[1] =
-                      (initial_offsets[1] + 1) % 26;
-                  possiblerotors[idx].offsets[2] =
-                      (initial_offsets[2] + 1) % 26;
-                  break;
-                }
-              }
-            }
-          }
-        }
-        free(input);
-      }
-    }
-  }
-  // flipping the offsets so they're compatible with other functions
-  //  all function expect a format where the left most rotor in the array is the
-  //  rightmost (or first) motor in the system
-  int old[3];
-  for (int i = 0; i < 5; i++) {
-    // Reverse offsets
-    memcpy(old, possiblerotors[i].offsets, sizeof(possiblerotors[i].offsets));
-    for (int j = 0; j < 3; j++) {
-      possiblerotors[i].offsets[j] = old[3 - j - 1];
-    }
-
-    // Reverse rotors
-    memcpy(old, possiblerotors[i].rotor, sizeof(possiblerotors[i].rotor));
-    for (int j = 0; j < 3; j++) {
-      possiblerotors[i].rotor[j] = old[3 - j - 1];
-    }
-  }
-}
-
-void printplugs(PlugSetup plugs[], const int pluglen) {
-  for (int i = 0; i < pluglen; i++) {
-    printf("Pair: %c%c Score: %lf\n", plugs[i].plug.a, plugs[i].plug.b,
-           plugs[i].score);
-  }
-}
-
-// base-26 based hash function. Should be a perfectly flat distribution
+// base-26 based hash function. Perfectly flat distribution across 26^3 values.
 unsigned int ngramhash(const char *sample) {
   unsigned int c0 = (sample[0] >= 'A' && sample[0] <= 'Z')   ? (sample[0] - 'A')
                     : (sample[0] >= 'a' && sample[0] <= 'z') ? (sample[0] - 'a')
@@ -209,81 +115,307 @@ double scorengram(const char *text, const int textlen) {
   return sigma;
 }
 
-void fixplugs(PlugSetup plugs[20], const char *ciphertext,
-              RotorSetup *best_rotor) {
-  for (int i = 0; i < 20; i++) {
-    plugs[i].plug.a = '\0';
-    plugs[i].plug.b = '\0';
-    plugs[i].score = DBL_MIN;
+static void decrypt_setup(const char *ciphertext, int cipherlen,
+                          const RotorSetup *setup, const Plugboard *pb,
+                          char *out) {
+  int offsets[3] = {setup->offsets[0], setup->offsets[1], setup->offsets[2]};
+  int rings[3] = {setup->rings[0], setup->rings[1], setup->rings[2]};
+  int rotors[3] = {setup->rotor[0], setup->rotor[1], setup->rotor[2]};
+  Plugboard board = *pb;
+
+  memcpy(out, ciphertext, (size_t)cipherlen);
+  out[cipherlen] = '\0';
+  encrypt_str(out, offsets, rings, rotors, 3, &board);
+}
+
+static double score_decrypted(const char *plaintext, int cipherlen,
+                              bool use_ioc) {
+  double ng = scorengram(plaintext, cipherlen);
+  if (!use_ioc)
+    return ng;
+  return ng + (indexofcoincidence(plaintext) * 20000.0);
+}
+
+static double score_setup(const char *ciphertext, int cipherlen,
+                          const RotorSetup *setup, const Plugboard *pb,
+                          bool use_ioc, char *scratch) {
+  decrypt_setup(ciphertext, cipherlen, setup, pb, scratch);
+  return score_decrypted(scratch, cipherlen, use_ioc);
+}
+
+static void insert_candidate(RotorSetup candidates[SOLVER_TOP_COUNT],
+                             const RotorSetup *candidate) {
+  if (candidate->score <= candidates[SOLVER_TOP_COUNT - 1].score)
+    return;
+
+  int idx = SOLVER_TOP_COUNT - 1;
+  while (idx > 0 && candidate->score > candidates[idx - 1].score) {
+    candidates[idx] = candidates[idx - 1];
+    idx--;
+  }
+  candidates[idx] = *candidate;
+}
+
+static void rotor_label(int rotor, char *buffer, size_t buflen) {
+  static const char *names[ROTOR_COUNT] = {"I",    "II", "III", "IV",
+                                           "V",    "VI", "VII", "VIII"};
+  if (rotor < 0 || rotor >= ROTOR_COUNT)
+    snprintf(buffer, buflen, "?");
+  else
+    snprintf(buffer, buflen, "%s", names[rotor]);
+}
+
+void fixrotors(RotorSetup possiblerotors[SOLVER_TOP_COUNT],
+               const char *ciphertext, const EnigmaSettings *seed,
+               bool search_rings) {
+  for (int i = 0; i < SOLVER_TOP_COUNT; i++) {
+    memset(&possiblerotors[i], 0, sizeof(possiblerotors[i]));
+    possiblerotors[i].score = -DBL_MAX;
   }
 
-  const int textlen = strlen(ciphertext);
-  Plugboard current_pb;
-  parse_plugboard("", &current_pb);
+  if (!str_freqs_loaded) {
+    if (load_trigram_freqs("english_trigrams.txt") != 0) {
+      fprintf(stderr, "Could not load trigrams file\n");
+      return;
+    }
+    str_freqs_loaded = 1;
+  }
 
-  char found_plugs[27] = {0};
-  int found_count = 0;
+  const int cipherlen = (int)strlen(ciphertext);
+  char *scratch = malloc((size_t)cipherlen + 1);
+  if (scratch == NULL)
+    return;
 
-  for (int p = 0; p < 10; p++) {
-    char best_a = '\0';
-    char best_b = '\0';
-    double best_score = -1e12;
+  Plugboard scoring_pb;
+  setup_plugboard("", &scoring_pb);
+  bool have_known_plugs = false;
+  if (seed != NULL && seed->plugboard.pair_count > 0) {
+    scoring_pb = seed->plugboard;
+    have_known_plugs = true;
+  }
 
-    for (char i = 'A'; i <= 'Z'; i++) {
-      if (strchr(found_plugs, i))
+  // Score the supplied settings too, but never force them into the result.
+  if (seed != NULL) {
+    RotorSetup seeded;
+    memcpy(seeded.rotor, seed->rotor, sizeof(seeded.rotor));
+    memcpy(seeded.offsets, seed->offset, sizeof(seeded.offsets));
+    memcpy(seeded.rings, seed->ring, sizeof(seeded.rings));
+    seeded.score = score_setup(ciphertext, cipherlen, &seeded, &scoring_pb,
+                               !have_known_plugs, scratch);
+    insert_candidate(possiblerotors, &seeded);
+  }
+
+  RotorSetup order_best[8 * 7 * 6];
+  int order_count = 0;
+
+  int progress = 0;
+  for (int r0 = 0; r0 < ROTOR_COUNT; r0++) {
+    for (int r1 = 0; r1 < ROTOR_COUNT; r1++) {
+      if (r1 == r0)
         continue;
-
-      for (char j = i + 1; j <= 'Z'; j++) {
-        if (strchr(found_plugs, j))
+      for (int r2 = 0; r2 < ROTOR_COUNT; r2++) {
+        if (r2 == r0 || r2 == r1)
           continue;
 
-        Plugboard test_pb = current_pb;
-        test_pb.wiredchars[i - 'A'] = j;
-        test_pb.wiredchars[j - 'A'] = i;
+        RotorSetup best_for_order;
+        memset(&best_for_order, 0, sizeof(best_for_order));
+        best_for_order.score = -DBL_MAX;
+        best_for_order.rotor[0] = r0;
+        best_for_order.rotor[1] = r1;
+        best_for_order.rotor[2] = r2;
 
-        char *temptext = malloc(textlen + 1);
-        if (temptext == NULL)
-          continue;
-        strcpy(temptext, ciphertext);
+        for (int a = 0; a < 26; a++) {
+          for (int b = 0; b < 26; b++) {
+            for (int c = 0; c < 26; c++) {
+              RotorSetup candidate;
+              candidate.rotor[0] = r0;
+              candidate.rotor[1] = r1;
+              candidate.rotor[2] = r2;
+              candidate.offsets[0] = a;
+              candidate.offsets[1] = b;
+              candidate.offsets[2] = c;
+              candidate.rings[0] = 0;
+              candidate.rings[1] = 0;
+              candidate.rings[2] = 0;
+              candidate.score =
+                  score_setup(ciphertext, cipherlen, &candidate, &scoring_pb,
+                              !have_known_plugs, scratch);
+              insert_candidate(possiblerotors, &candidate);
+              if (candidate.score > best_for_order.score)
+                best_for_order = candidate;
+            }
+          }
+        }
 
-        // Full decryption: pb * rotors * pb * ciphertext
-        encrypt_str(temptext, best_rotor->offsets, best_rotor->rings,
-                    best_rotor->rotor, 3, &test_pb);
+        if (search_rings) {
+          order_best[order_count] = best_for_order;
+          order_count++;
+        }
 
-        double score = scorengram(temptext, textlen);
-        free(temptext);
+        progress++;
+        if (progress % 12 == 0) {
+          char l0[8], l1[8], l2[8];
+          rotor_label(r0, l0, sizeof(l0));
+          rotor_label(r1, l1, sizeof(l1));
+          rotor_label(r2, l2, sizeof(l2));
+          fprintf(stderr, "Searched rotor orders: %d/%d (%s %s %s)\r",
+                  progress, ROTOR_COUNT * (ROTOR_COUNT - 1) * (ROTOR_COUNT - 2),
+                  l0, l1, l2);
+          fflush(stderr);
+        }
+      }
+    }
+  }
+  fprintf(stderr, "\n");
 
-        if (score > best_score) {
-          best_score = score;
-          best_a = i;
-          best_b = j;
+  // Ring settings change the wiring offset relative to the fixed turnover
+  // notches. The slowest (left) rotor's ring is redundant with its position;
+  // only the right and middle rings can change the keystream.
+  if (search_rings) {
+    // Refine the best position found for each rotor order.
+    for (int oi = 0; oi < order_count; oi++) {
+      for (int right_ring = 0; right_ring < 26; right_ring++) {
+        for (int middle_ring = 0; middle_ring < 26; middle_ring++) {
+          RotorSetup candidate = order_best[oi];
+          candidate.rings[0] = right_ring;
+          candidate.rings[1] = middle_ring;
+          candidate.rings[2] = 0;
+          candidate.score =
+              score_setup(ciphertext, cipherlen, &candidate, &scoring_pb,
+                          !have_known_plugs, scratch);
+          insert_candidate(possiblerotors, &candidate);
         }
       }
     }
 
-    if (best_a != '\0' && best_b != '\0') {
-      current_pb.wiredchars[best_a - 'A'] = best_b;
-      current_pb.wiredchars[best_b - 'A'] = best_a;
-      found_plugs[found_count++] = best_a;
-      found_plugs[found_count++] = best_b;
-      found_plugs[found_count] = '\0';
-
-      plugs[p].plug.a = best_a;
-      plugs[p].plug.b = best_b;
-      plugs[p].score = best_score;
-    } else {
-      break;
+    // If a seed was supplied, also refine its exact rotor positions. This
+    // makes a seed with correct rotors/middle/right positions but wrong rings
+    // useful. The left ring is redundant with the left rotor position, so we
+    // search the left position and normalise the left ring to A.
+    if (seed != NULL) {
+      for (int left_offset = 0; left_offset < 26; left_offset++) {
+        for (int right_ring = 0; right_ring < 26; right_ring++) {
+          for (int middle_ring = 0; middle_ring < 26; middle_ring++) {
+            RotorSetup candidate;
+            memcpy(candidate.rotor, seed->rotor, sizeof(candidate.rotor));
+            memcpy(candidate.offsets, seed->offset, sizeof(candidate.offsets));
+            candidate.offsets[2] = left_offset;
+            candidate.rings[0] = right_ring;
+            candidate.rings[1] = middle_ring;
+            candidate.rings[2] = 0;
+            candidate.score =
+                score_setup(ciphertext, cipherlen, &candidate, &scoring_pb,
+                            !have_known_plugs, scratch);
+            insert_candidate(possiblerotors, &candidate);
+          }
+        }
+      }
     }
   }
 
-  printplugs(plugs, 20);
+  free(scratch);
+}
 
-  char *final_decrypted = malloc(textlen + 1);
-  if (final_decrypted != NULL) {
-    strcpy(final_decrypted, ciphertext);
-    encrypt_str(final_decrypted, best_rotor->offsets, best_rotor->rings,
-                best_rotor->rotor, 3, &current_pb);
-    printf("\nDecrypted Plaintext:\n%s\n\n", final_decrypted);
-    free(final_decrypted);
+static double score_for_plugs(const char *ciphertext, int cipherlen,
+                              const RotorSetup *setup, const Plugboard *pb,
+                              char *scratch) {
+  decrypt_setup(ciphertext, cipherlen, setup, pb, scratch);
+  return scorengram(scratch, cipherlen);
+}
+
+static double hillclimb_plugboard(const char *ciphertext, int cipherlen,
+                                  const RotorSetup *setup, Plugboard *pb,
+                                  char *scratch) {
+  double best = score_for_plugs(ciphertext, cipherlen, setup, pb, scratch);
+  bool improved = true;
+  int passes = 0;
+
+  while (improved && passes++ < 20) {
+    improved = false;
+
+    for (int a = 0; a < 26; a++) {
+      for (int b = a + 1; b < 26; b++) {
+        Plugboard test = *pb;
+        if (!plugboard_swap(&test, a, b))
+          continue;
+        double score = score_for_plugs(ciphertext, cipherlen, setup, &test,
+                                       scratch);
+        if (score > best + 1e-9) {
+          *pb = test;
+          best = score;
+          improved = true;
+        }
+      }
+    }
+
+    for (int a = 0; a < 26; a++) {
+      Plugboard test = *pb;
+      if (!plugboard_unplug(&test, a))
+        continue;
+      double score =
+          score_for_plugs(ciphertext, cipherlen, setup, &test, scratch);
+      if (score > best + 1e-9) {
+        *pb = test;
+        best = score;
+        improved = true;
+      }
+    }
   }
+
+  plugboard_rebuild(pb);
+  return best;
+}
+
+double fixplugs(PlugSetup plugs[SOLVER_MAX_PLUGS], const char *ciphertext,
+                const RotorSetup *best_rotor, const Plugboard *seed_pb,
+                char *plaintext_out, size_t plaintext_size) {
+  for (int i = 0; i < SOLVER_MAX_PLUGS; i++) {
+    plugs[i].plug.a = '\0';
+    plugs[i].plug.b = '\0';
+    plugs[i].score = -DBL_MAX;
+  }
+
+  int cipherlen = (int)strlen(ciphertext);
+  char *scratch = malloc((size_t)cipherlen + 1);
+  if (scratch == NULL)
+    return -DBL_MAX;
+
+  Plugboard empty_pb;
+  setup_plugboard("", &empty_pb);
+
+  Plugboard best_pb = empty_pb;
+  double best_score = hillclimb_plugboard(ciphertext, cipherlen, best_rotor,
+                                          &best_pb, scratch);
+
+  if (seed_pb != NULL && seed_pb->pair_count > 0) {
+    Plugboard seeded_pb = *seed_pb;
+    double seeded_score = hillclimb_plugboard(ciphertext, cipherlen, best_rotor,
+                                              &seeded_pb, scratch);
+    if (seeded_score > best_score) {
+      best_score = seeded_score;
+      best_pb = seeded_pb;
+    }
+  }
+
+  int pair_idx = 0;
+  for (int i = 0; i < 26 && pair_idx < SOLVER_MAX_PLUGS; i++) {
+    if (best_pb.wiredchars[i] > (char)('A' + i)) {
+      plugs[pair_idx].plug.a = (char)('A' + i);
+      plugs[pair_idx].plug.b = best_pb.wiredchars[i];
+      plugs[pair_idx].score = best_score;
+      pair_idx++;
+    }
+  }
+
+  if (plaintext_out != NULL && plaintext_size > 0) {
+    decrypt_setup(ciphertext, cipherlen, best_rotor, &best_pb, scratch);
+    size_t copy_len = strlen(scratch);
+    if (copy_len >= plaintext_size)
+      copy_len = plaintext_size - 1;
+    memcpy(plaintext_out, scratch, copy_len);
+    plaintext_out[copy_len] = '\0';
+  }
+
+  free(scratch);
+  return best_score;
 }
