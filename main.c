@@ -92,177 +92,179 @@ static void print_plugs(const PlugSetup plugs[SOLVER_MAX_PLUGS], double score) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 2) {
-    usage(argv[0]);
-    return 1;
-  }
-
-  bool solve_mode = false;
-  bool search_rings = false;
-  const char *positional[4];
-  int positional_count = 0;
-
-  for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-      usage(argv[0]);
-      return 0;
-    } else if (strcmp(argv[i], "--solve") == 0) {
-      solve_mode = true;
-    } else if (strcmp(argv[i], "--rings") == 0) {
-      search_rings = true;
-    } else if (strncmp(argv[i], "--", 2) == 0) {
-      fprintf(stderr, "Unknown option: %s\n", argv[i]);
-      usage(argv[0]);
-      return 1;
-    } else {
-      if (positional_count >=
-          (int)(sizeof(positional) / sizeof(positional[0]))) {
-        usage(argv[0]);
-        return 1;
-      }
-      positional[positional_count++] = argv[i];
-    }
-  }
-
-  if (search_rings && !solve_mode) {
-    fprintf(stderr, "--rings can only be used with --solve\\n");
-    usage(argv[0]);
-    return 1;
-  }
-
-  char err[256] = {0};
-  const char *input_path = NULL;
-  const char *settings_path = NULL;
-
-  if (solve_mode) {
-    if (positional_count == 1) {
-      input_path = positional[0];
-    } else if (positional_count == 2) {
-      settings_path = positional[0];
-      input_path = positional[1];
-    } else {
-      usage(argv[0]);
-      return 1;
-    }
-  } else {
-    if (positional_count != 2) {
-      usage(argv[0]);
-      return 1;
-    }
-    settings_path = positional[0];
-    input_path = positional[1];
-  }
-
-  char *ciphertext = malloc(MAX_INPUT_LEN);
-  if (ciphertext == NULL) {
-    fprintf(stderr, "Out of memory\n");
-    return 1;
-  }
-  if (read_ciphertext(input_path, ciphertext, MAX_INPUT_LEN, err,
-                      sizeof(err)) != 0) {
-    fprintf(stderr, "%s\n", err);
-    free(ciphertext);
-    return 1;
-  }
-
-  if (!solve_mode) {
-    EnigmaSettings settings;
-    if (load_settings(settings_path, &settings, err, sizeof(err)) != 0) {
-      fprintf(stderr, "%s: %s\n", settings_path, err);
-      free(ciphertext);
-      return 1;
-    }
-
-    set_reflector(settings.reflector);
-    char *plaintext = malloc(strlen(ciphertext) + 1);
-    if (plaintext == NULL) {
-      fprintf(stderr, "Out of memory\n");
-      free(ciphertext);
-      return 1;
-    }
-    strcpy(plaintext, ciphertext);
-    encrypt_str(plaintext, settings.offset, settings.ring, settings.rotor, 3,
-                &settings.plugboard);
-    printf("%s\n", plaintext);
-
-    free(plaintext);
-    free(ciphertext);
-    return 0;
-  }
-
-  EnigmaSettings seed;
-  EnigmaSettings *seed_ptr = NULL;
-  if (settings_path != NULL) {
-    if (load_settings(settings_path, &seed, err, sizeof(err)) != 0) {
-      fprintf(stderr, "%s: %s\n", settings_path, err);
-      free(ciphertext);
-      return 1;
-    }
-    seed_ptr = &seed;
-    set_reflector(seed.reflector);
-  } else {
-    set_reflector(0);
-  }
-
-  RotorSetup candidates[SOLVER_TOP_COUNT];
-  fixrotors(candidates, ciphertext, seed_ptr, search_rings);
-
-  printf("Top rotor candidates:\n");
-  for (int i = 0; i < SOLVER_TOP_COUNT; i++) {
-    if (candidates[i].score <= -1e300)
-      continue;
-    printf("%d. score %.2f\n", i + 1, candidates[i].score);
-    print_rotor_setup(&candidates[i], "   ");
-  }
-
-  // Evaluate the plugboard for every top rotor candidate, not just the first.
-  char *best_plaintext = malloc(MAX_INPUT_LEN);
-  if (best_plaintext == NULL) {
-    fprintf(stderr, "Out of memory\n");
-    free(ciphertext);
-    return 1;
-  }
-  best_plaintext[0] = '\0';
-  double best_score = -1e300;
-  int best_index = -1;
-  PlugSetup best_plugs[SOLVER_MAX_PLUGS];
-  memset(best_plugs, 0, sizeof(best_plugs));
-
-  char *plaintext = malloc(MAX_INPUT_LEN);
-  if (plaintext == NULL) {
-    fprintf(stderr, "Out of memory\n");
-    free(best_plaintext);
-    free(ciphertext);
-    return 1;
-  }
-
-  for (int i = 0; i < SOLVER_TOP_COUNT; i++) {
-    if (candidates[i].score <= -1e300)
-      continue;
-
-    PlugSetup plugs[SOLVER_MAX_PLUGS];
-    double score = fixplugs(plugs, ciphertext, &candidates[i],
-                            seed_ptr != NULL ? &seed_ptr->plugboard : NULL,
-                            plaintext, MAX_INPUT_LEN);
-    if (score > best_score) {
-      best_score = score;
-      best_index = i;
-      strcpy(best_plaintext, plaintext);
-      memcpy(best_plugs, plugs, sizeof(best_plugs));
-    }
-  }
-
-  if (best_index >= 0) {
-    printf("\nBest key:\n");
-    print_rotor_setup(&candidates[best_index], "");
-    print_plugs(best_plugs, best_score);
-    printf("\nPlaintext:\n%s\n", best_plaintext);
-  } else {
-    fprintf(stderr, "Could not find a viable rotor configuration.\n");
-  }
-
-  free(plaintext);
-  free(best_plaintext);
-  free(ciphertext);
+  Plugboard pb = setup_plugboard("AB CD EF GH IJ KL");
+  printf("%s\n", pb.wiredchars);
+  // if (argc < 2) {
+  //   usage(argv[0]);
+  //   return 1;
+  // }
+  //
+  // bool solve_mode = false;
+  // bool search_rings = false;
+  // const char *positional[4];
+  // int positional_count = 0;
+  //
+  // for (int i = 1; i < argc; i++) {
+  //   if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+  //     usage(argv[0]);
+  //     return 0;
+  //   } else if (strcmp(argv[i], "--solve") == 0) {
+  //     solve_mode = true;
+  //   } else if (strcmp(argv[i], "--rings") == 0) {
+  //     search_rings = true;
+  //   } else if (strncmp(argv[i], "--", 2) == 0) {
+  //     fprintf(stderr, "Unknown option: %s\n", argv[i]);
+  //     usage(argv[0]);
+  //     return 1;
+  //   } else {
+  //     if (positional_count >=
+  //         (int)(sizeof(positional) / sizeof(positional[0]))) {
+  //       usage(argv[0]);
+  //       return 1;
+  //     }
+  //     positional[positional_count++] = argv[i];
+  //   }
+  // }
+  //
+  // if (search_rings && !solve_mode) {
+  //   fprintf(stderr, "--rings can only be used with --solve\\n");
+  //   usage(argv[0]);
+  //   return 1;
+  // }
+  //
+  // char err[256] = {0};
+  // const char *input_path = NULL;
+  // const char *settings_path = NULL;
+  //
+  // if (solve_mode) {
+  //   if (positional_count == 1) {
+  //     input_path = positional[0];
+  //   } else if (positional_count == 2) {
+  //     settings_path = positional[0];
+  //     input_path = positional[1];
+  //   } else {
+  //     usage(argv[0]);
+  //     return 1;
+  //   }
+  // } else {
+  //   if (positional_count != 2) {
+  //     usage(argv[0]);
+  //     return 1;
+  //   }
+  //   settings_path = positional[0];
+  //   input_path = positional[1];
+  // }
+  //
+  // char *ciphertext = malloc(MAX_INPUT_LEN);
+  // if (ciphertext == NULL) {
+  //   fprintf(stderr, "Out of memory\n");
+  //   return 1;
+  // }
+  // if (read_ciphertext(input_path, ciphertext, MAX_INPUT_LEN, err,
+  //                     sizeof(err)) != 0) {
+  //   fprintf(stderr, "%s\n", err);
+  //   free(ciphertext);
+  //   return 1;
+  // }
+  //
+  // if (!solve_mode) {
+  //   EnigmaSettings settings;
+  //   if (load_settings(settings_path, &settings, err, sizeof(err)) != 0) {
+  //     fprintf(stderr, "%s: %s\n", settings_path, err);
+  //     free(ciphertext);
+  //     return 1;
+  //   }
+  //
+  //   set_reflector(settings.reflector);
+  //   char *plaintext = malloc(strlen(ciphertext) + 1);
+  //   if (plaintext == NULL) {
+  //     fprintf(stderr, "Out of memory\n");
+  //     free(ciphertext);
+  //     return 1;
+  //   }
+  //   strcpy(plaintext, ciphertext);
+  //   encrypt_str(plaintext, settings.offset, settings.ring, settings.rotor, 3,
+  //               &settings.plugboard);
+  //   printf("%s\n", plaintext);
+  //
+  //   free(plaintext);
+  //   free(ciphertext);
+  //   return 0;
+  // }
+  //
+  // EnigmaSettings seed;
+  // EnigmaSettings *seed_ptr = NULL;
+  // if (settings_path != NULL) {
+  //   if (load_settings(settings_path, &seed, err, sizeof(err)) != 0) {
+  //     fprintf(stderr, "%s: %s\n", settings_path, err);
+  //     free(ciphertext);
+  //     return 1;
+  //   }
+  //   seed_ptr = &seed;
+  //   set_reflector(seed.reflector);
+  // } else {
+  //   set_reflector(0);
+  // }
+  //
+  // RotorSetup candidates[SOLVER_TOP_COUNT];
+  // fixrotors(candidates, ciphertext, seed_ptr, search_rings);
+  //
+  // printf("Top rotor candidates:\n");
+  // for (int i = 0; i < SOLVER_TOP_COUNT; i++) {
+  //   if (candidates[i].score <= -1e300)
+  //     continue;
+  //   printf("%d. score %.2f\n", i + 1, candidates[i].score);
+  //   print_rotor_setup(&candidates[i], "   ");
+  // }
+  //
+  // // Evaluate the plugboard for every top rotor candidate, not just the
+  // first. char *best_plaintext = malloc(MAX_INPUT_LEN); if (best_plaintext ==
+  // NULL) {
+  //   fprintf(stderr, "Out of memory\n");
+  //   free(ciphertext);
+  //   return 1;
+  // }
+  // best_plaintext[0] = '\0';
+  // double best_score = -1e300;
+  // int best_index = -1;
+  // PlugSetup best_plugs[SOLVER_MAX_PLUGS];
+  // memset(best_plugs, 0, sizeof(best_plugs));
+  //
+  // char *plaintext = malloc(MAX_INPUT_LEN);
+  // if (plaintext == NULL) {
+  //   fprintf(stderr, "Out of memory\n");
+  //   free(best_plaintext);
+  //   free(ciphertext);
+  //   return 1;
+  // }
+  //
+  // for (int i = 0; i < SOLVER_TOP_COUNT; i++) {
+  //   if (candidates[i].score <= -1e300)
+  //     continue;
+  //
+  //   PlugSetup plugs[SOLVER_MAX_PLUGS];
+  //   double score = fixplugs(plugs, ciphertext, &candidates[i],
+  //                           seed_ptr != NULL ? &seed_ptr->plugboard : NULL,
+  //                           plaintext, MAX_INPUT_LEN);
+  //   if (score > best_score) {
+  //     best_score = score;
+  //     best_index = i;
+  //     strcpy(best_plaintext, plaintext);
+  //     memcpy(best_plugs, plugs, sizeof(best_plugs));
+  //   }
+  // }
+  //
+  // if (best_index >= 0) {
+  //   printf("\nBest key:\n");
+  //   print_rotor_setup(&candidates[best_index], "");
+  //   print_plugs(best_plugs, best_score);
+  //   printf("\nPlaintext:\n%s\n", best_plaintext);
+  // } else {
+  //   fprintf(stderr, "Could not find a viable rotor configuration.\n");
+  // }
+  //
+  // free(plaintext);
+  // free(best_plaintext);
+  // free(ciphertext);
   return 0;
 }

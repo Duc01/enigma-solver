@@ -6,7 +6,7 @@
 #define TOTAL_PAIRS 10
 #define PAIR_SIZE 2
 // Enough room for ten "AB " groups plus the terminating NUL.
-#define PLUGBOARD_LEN (TOTAL_PAIRS * (PAIR_SIZE + 1))
+#define PLUGBOARD_LEN (TOTAL_PAIRS * PAIR_SIZE)
 
 typedef struct {
   char a;
@@ -15,9 +15,7 @@ typedef struct {
 
 typedef struct {
   Pair pairs[TOTAL_PAIRS];
-  char joint[PLUGBOARD_LEN + 1];
   char wiredchars[27];
-  int pair_count;
 } Plugboard;
 
 typedef enum {
@@ -28,7 +26,7 @@ typedef enum {
   PLUGBOARD_ERR_DUPE = -4,    /* letter appears in more than one pair       */
 } PlugboardError;
 
-PlugboardError setup_plugboard(const char *input, Plugboard *pb);
+Plugboard setup_plugboard(const char *input);
 
 void print_plugboard(const Plugboard *pb);
 
