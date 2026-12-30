@@ -92,8 +92,16 @@ static void print_plugs(const PlugSetup plugs[SOLVER_MAX_PLUGS], double score) {
 }
 
 int main(int argc, char **argv) {
-  Plugboard pb = setup_plugboard("AB CD EF GH IJ KL");
-  printf("%s\n", pb.wiredchars);
+  Plugboard *pb = setup_plugboard("AB CD EF GH IJ KL");
+  print_plugboard(pb);
+  printf("%s\n", pb->wiredchars);
+
+  char *text = "HELLO THERE";
+  printf("%s\n", text);
+  char *encrypted = encrypt_through_plugboard(pb, text);
+  printf("Encrypted: %s\n", encrypted);
+
+  free(encrypted);
   // if (argc < 2) {
   //   usage(argv[0]);
   //   return 1;
@@ -266,5 +274,6 @@ int main(int argc, char **argv) {
   // free(plaintext);
   // free(best_plaintext);
   // free(ciphertext);
+  free(pb);
   return 0;
 }
